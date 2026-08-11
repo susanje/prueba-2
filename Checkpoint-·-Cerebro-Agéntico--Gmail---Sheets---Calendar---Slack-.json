@@ -1,0 +1,773 @@
+{
+  "name": "Checkpoint · Cerebro Agéntico (Gmail + Sheets + Calendar + Slack)",
+  "nodes": [
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "simple": false,
+        "filters": {
+          "labelIds": [
+            "INBOX"
+          ],
+          "q": "is:unread newer_than:1d"
+        },
+        "options": {
+          "downloadAttachments": false
+        }
+      },
+      "id": "9f230df9-9c9d-4010-a16a-3a898133ce89",
+      "name": "📧 Gmail Trigger · Casilla Corporativa",
+      "type": "n8n-nodes-base.gmailTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        4064,
+        5328
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "m64CkEopn8eeBahm",
+          "name": "Gmail OAuth2 API"
+        }
+      },
+      "notes": "Scopes mínimos: gmail.readonly + gmail.modify (NO gmail.send). Polling cada 1 min sobre Inbox no leídos."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "filter-autoreply",
+              "leftValue": "={{ $json.Subject }}",
+              "rightValue": "auto-?reply|autoreply|out of office|out-of-office|undeliverable|delivery failure|mail delivery failed|fuera de la oficina",
+              "operator": {
+                "type": "string",
+                "operation": "notRegex"
+              }
+            },
+            {
+              "id": "filter-noreply-sender",
+              "leftValue": "={{ $json.From }}",
+              "rightValue": "no-?reply|noreply|donotreply|mailer-daemon|postmaster",
+              "operator": {
+                "type": "string",
+                "operation": "notRegex"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "a50df3ec-6eb1-402b-9f2a-4b9a88764e14",
+      "name": "🛡️ IF · Neutralizar Bucle Auto-Reply",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        4320,
+        5328
+      ],
+      "notes": "Compuerta determinista contra el bucle infinito: ignora Auto-reply / Out of office / Undeliverable y senders no-reply@."
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Sos un asistente ejecutivo de la casilla corporativa de ventas.\n\nAnalizá el siguiente correo y devolvé EXCLUSIVAMENTE un objeto JSON válido con esta estructura:\n\n{\n  \"intent\": \"meeting | quote | support | spam\",\n  \"contact_email\": \"email del remitente\",\n  \"contact_name\": \"nombre extraído\",\n  \"contact_company\": \"empresa si aparece (string vacío si no)\",\n  \"summary_es\": \"resumen de 12 palabras en español\",\n  \"draft_reply\": \"respuesta profesional en español, 3 párrafos cortos\",\n  \"meeting_proposed_at\": \"YYYY-MM-DDTHH:mm:ss o null si intent != meeting\"\n}\n\nCorreo entrante:\n---\nDe: {{ $json.From }}\nAsunto: {{ $json.Subject }}\nCuerpo:\n{{ $json.snippet }}\n---\n\nResponde SOLO con el JSON, sin texto adicional ni markdown.",
+        "hasOutputParser": true,
+        "options": {
+          "systemMessage": "Sos un asistente experto en triaje de correos B2B. Pensás paso a paso antes de clasificar. Si no encontrás un dato, devolvé string vacío o null. JAMÁS inventes información."
+        }
+      },
+      "id": "02eb84bc-47e0-4bea-a71d-5ac3ec6d1622",
+      "name": "🧠 AI Agent · Triaje + Borrador",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.7,
+      "position": [
+        4576,
+        5232
+      ],
+      "notes": "Agente con razonamiento paso a paso. Devuelve JSON estructurado para que el resto del flow lo procese sin parsing manual."
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "gpt-4o-mini",
+          "mode": "list",
+          "cachedResultName": "gpt-4o-mini"
+        },
+        "options": {
+          "maxTokens": 800,
+          "responseFormat": "json_object",
+          "temperature": 0.2
+        }
+      },
+      "id": "3440d467-50d1-45b3-be61-e841b066ebc7",
+      "name": "OpenAI Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        4544,
+        5472
+      ]
+    },
+    {
+      "parameters": {
+        "schemaType": "manual",
+        "inputSchema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"intent\": { \"type\": \"string\", \"enum\": [\"meeting\", \"quote\", \"support\", \"spam\"] },\n    \"contact_email\": { \"type\": \"string\" },\n    \"contact_name\": { \"type\": \"string\" },\n    \"contact_company\": { \"type\": \"string\" },\n    \"summary_es\": { \"type\": \"string\" },\n    \"draft_reply\": { \"type\": \"string\" },\n    \"meeting_proposed_at\": { \"type\": [\"string\", \"null\"] }\n  },\n  \"required\": [\"intent\", \"contact_email\", \"contact_name\", \"summary_es\", \"draft_reply\"]\n}"
+      },
+      "id": "b112e75b-ea18-4065-bb86-89fcfffbf7cc",
+      "name": "Structured Output Parser",
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.2,
+      "position": [
+        4720,
+        5472
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "lookup",
+        "documentId": {
+          "__rl": true,
+          "value": "REEMPLAZAR_POR_SHEET_ID",
+          "mode": "list",
+          "cachedResultName": "CRM_Clientes"
+        }
+      },
+      "id": "dd758d96-6335-4e8d-903b-22f1014de8b1",
+      "name": "🔎 Sheets · Look-up Contacto",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        4832,
+        5232
+      ],
+      "notes": "Compuerta anti-duplicados. Busca por email exacto ANTES de Append. La hoja Contactos debe tener columnas: email | nombre | empresa | lead_status | first_seen | last_seen | last_intent."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "exists-check",
+              "leftValue": "={{ $json.row_number }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "exists",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "c6746f3c-01e6-415e-a31b-b78e7e99e02e",
+      "name": "🔀 IF · ¿Contacto existe?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        5104,
+        5232
+      ],
+      "notes": "Si Sheets devolvió row_number → el contacto existe (rama Update). Si está vacío → rama Append."
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "REEMPLAZAR_POR_SHEET_ID",
+          "mode": "list",
+          "cachedResultName": "CRM_Clientes"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Contactos",
+          "mode": "list",
+          "cachedResultName": "Contactos"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "email": "={{ $('🧠 AI Agent · Triaje + Borrador').item.json.output.contact_email }}",
+            "nombre": "={{ $('🧠 AI Agent · Triaje + Borrador').item.json.output.contact_name }}",
+            "empresa": "={{ $('🧠 AI Agent · Triaje + Borrador').item.json.output.contact_company }}",
+            "last_intent": "={{ $('🧠 AI Agent · Triaje + Borrador').item.json.output.intent }}",
+            "last_seen": "={{ $now.toISO() }}"
+          },
+          "matchingColumns": [
+            "email"
+          ],
+          "schema": [
+            {
+              "id": "email",
+              "displayName": "email",
+              "required": true,
+              "defaultMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "nombre",
+              "displayName": "nombre",
+              "required": false,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "empresa",
+              "displayName": "empresa",
+              "required": false,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "last_intent",
+              "displayName": "last_intent",
+              "required": false,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "last_seen",
+              "displayName": "last_seen",
+              "required": false,
+              "display": true,
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "2535f705-5a98-45de-9805-dae562027af6",
+      "name": "✏️ Sheets · Update Contacto",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        5360,
+        5120
+      ],
+      "notes": "Existía → actualiza nombre, empresa, last_intent y last_seen usando email como matching column."
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "REEMPLAZAR_POR_SHEET_ID",
+          "mode": "list",
+          "cachedResultName": "CRM_Clientes"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Contactos",
+          "mode": "list",
+          "cachedResultName": "Contactos"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "email": "={{ $('🧠 AI Agent · Triaje + Borrador').item.json.output.contact_email }}",
+            "nombre": "={{ $('🧠 AI Agent · Triaje + Borrador').item.json.output.contact_name }}",
+            "empresa": "={{ $('🧠 AI Agent · Triaje + Borrador').item.json.output.contact_company }}",
+            "lead_status": "NEW",
+            "first_seen": "={{ $now.toISO() }}",
+            "last_seen": "={{ $now.toISO() }}",
+            "last_intent": "={{ $('🧠 AI Agent · Triaje + Borrador').item.json.output.intent }}"
+          },
+          "schema": [
+            {
+              "id": "email",
+              "displayName": "email",
+              "required": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "nombre",
+              "displayName": "nombre",
+              "required": false,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "empresa",
+              "displayName": "empresa",
+              "required": false,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "lead_status",
+              "displayName": "lead_status",
+              "required": false,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "first_seen",
+              "displayName": "first_seen",
+              "required": false,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "last_seen",
+              "displayName": "last_seen",
+              "required": false,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "last_intent",
+              "displayName": "last_intent",
+              "required": false,
+              "display": true,
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "f3aa75b4-e36c-43ba-b21e-d28c56f83104",
+      "name": "➕ Sheets · Append Contacto",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        5360,
+        5328
+      ],
+      "notes": "No existía → agrega una fila nueva como lead NEW con first_seen + last_seen + last_intent."
+    },
+    {
+      "parameters": {
+        "mode": "combine",
+        "combineBy": "combineAll",
+        "options": {}
+      },
+      "id": "5883ad4a-b9e8-4c3d-a65d-1382b4f317b9",
+      "name": "🔗 Merge Ramas CRM",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [
+        5616,
+        5232
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "is-meeting",
+              "leftValue": "={{ $('🧠 AI Agent · Triaje + Borrador').item.json.output.intent }}",
+              "rightValue": "meeting",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "5c3e8480-c3a3-4948-b284-81ec260597bf",
+      "name": "📅 IF · ¿Intent = meeting?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        5872,
+        5232
+      ]
+    },
+    {
+      "parameters": {
+        "calendar": {
+          "__rl": true,
+          "value": "primary",
+          "mode": "list",
+          "cachedResultName": "primary"
+        },
+        "start": "={{ $('🧠 AI Agent · Triaje + Borrador').item.json.output.meeting_proposed_at }}",
+        "end": "={{ DateTime.fromISO($('🧠 AI Agent · Triaje + Borrador').item.json.output.meeting_proposed_at).plus({ minutes: 30 }).toISO() }}",
+        "additionalFields": {
+          "attendees": [
+            "={{ $('🧠 AI Agent · Triaje + Borrador').item.json.output.contact_email }}"
+          ],
+          "description": "=Reunión propuesta desde correo automático.\n\nResumen IA: {{ $('🧠 AI Agent · Triaje + Borrador').item.json.output.summary_es }}",
+          "sendUpdates": "none",
+          "summary": "=Reunión con {{ $('🧠 AI Agent · Triaje + Borrador').item.json.output.contact_name }}"
+        }
+      },
+      "id": "c21b6a60-a731-4bff-8bff-cbe8277061e8",
+      "name": "📅 Google Calendar · Crear Evento",
+      "type": "n8n-nodes-base.googleCalendar",
+      "typeVersion": 1.3,
+      "position": [
+        6144,
+        5120
+      ],
+      "notes": "Scope acotado a calendar.events. sendUpdates: none para no notificar al cliente sin revisión humana."
+    },
+    {
+      "parameters": {
+        "resource": "draft",
+        "subject": "=Re: {{ $('📧 Gmail Trigger · Casilla Corporativa').item.json.Subject }}",
+        "message": "={{ $('🧠 AI Agent · Triaje + Borrador').item.json.output.draft_reply }}",
+        "options": {
+          "threadId": "={{ $('📧 Gmail Trigger · Casilla Corporativa').item.json.threadId }}",
+          "sendTo": "={{ $('🧠 AI Agent · Triaje + Borrador').item.json.output.contact_email }}"
+        }
+      },
+      "id": "eeaa564e-9f6d-4f1c-b034-a17d5407f996",
+      "name": "✍️ Gmail · Create Draft (HITL)",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        6144,
+        5408
+      ],
+      "webhookId": "a5a4ca18-453c-4a84-acc8-b00c651c58d4",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "m64CkEopn8eeBahm",
+          "name": "Gmail OAuth2 API"
+        }
+      },
+      "notes": "BARRERA HITL: NUNCA usa operation=send. Solo guarda en Borradores con threadId del original. Un humano valida antes de mandar."
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "asg-1",
+              "name": "contact_name",
+              "value": "={{ $('🧠 AI Agent · Triaje + Borrador').item.json.output.contact_name }}",
+              "type": "string"
+            },
+            {
+              "id": "asg-2",
+              "name": "contact_email",
+              "value": "={{ $('🧠 AI Agent · Triaje + Borrador').item.json.output.contact_email }}",
+              "type": "string"
+            },
+            {
+              "id": "asg-3",
+              "name": "intent",
+              "value": "={{ $('🧠 AI Agent · Triaje + Borrador').item.json.output.intent }}",
+              "type": "string"
+            },
+            {
+              "id": "asg-4",
+              "name": "summary_short",
+              "value": "={{ $('🧠 AI Agent · Triaje + Borrador').item.json.output.summary_es.substring(0, 140) }}",
+              "type": "string"
+            },
+            {
+              "id": "asg-5",
+              "name": "draft_url",
+              "value": "=https://mail.google.com/mail/u/0/#drafts/{{ $('✍️ Gmail · Create Draft (HITL)').item.json.id }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "36c6d4dc-e230-44be-af25-1bb36a38f086",
+      "name": "🧹 Set · Limpiar Payload (sin binarios)",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        6400,
+        5424
+      ],
+      "notes": "Solo deja pasar 5 campos. Limpia attachments, headers MIME y arrays pesados antes de Slack."
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "C0XXXXXXX",
+          "mode": "list",
+          "cachedResultName": "#ventas-leads"
+        },
+        "text": "=🎯 *Nuevo lead procesado* — Intent: `{{ $json.intent }}`\n\n👤 *Contacto:* {{ $json.contact_name }} <{{ $json.contact_email }}>\n📝 *Resumen IA:* {{ $json.summary_short }}\n\n✍️ Hay un borrador esperando tu revisión (HITL) antes de enviar:\n<{{ $json.draft_url }}|Abrir borrador en Gmail>",
+        "otherOptions": {
+          "mrkdwn": true
+        }
+      },
+      "id": "72536825-82f3-409f-8ca8-0c62a259edb7",
+      "name": "💬 Slack · Notificación a #ventas-leads",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.3,
+      "position": [
+        6656,
+        5424
+      ],
+      "webhookId": "bbd71c23-ba8d-48af-9535-82750690c9a6",
+      "notes": "Notifica al equipo con link al borrador para cerrar el ciclo HITL desde Slack."
+    },
+    {
+      "parameters": {
+        "content": "## 🔒 Controles Anti-Patrón aplicados\n\n**1. Auth con OAuth2 + Mínimo Privilegio**\n- Gmail: solo `gmail.readonly + gmail.modify` (NO send)\n- Google Calendar: solo `calendar.events`\n- Google Sheets: solo `spreadsheets` del archivo CRM_Clientes\n- Slack: solo `chat:write`\n\n**2. Anti bucle infinito (paso 5)**\n- Regex notRegex sobre Subject + From\n- Filtra: Auto-reply · Out of office · Undeliverable · no-reply@\n\n**3. Anti duplicados en Sheets (paso 6)**\n- Look-up por email ANTES del Append\n- Rama Update vs Append según existencia (row_number)\n\n**4. Barrera HITL (paso 7)**\n- Gmail operation = `Create Draft` (NUNCA send)\n- threadId preservado para mantener el hilo\n\n**5. Limpieza de payload (paso 8)**\n- Set deja solo 5 campos esenciales\n- summary truncado a 140 chars\n- Sin binarios ni headers MIME hacia Slack",
+        "height": 540,
+        "width": 380,
+        "color": 5
+      },
+      "id": "71e99a2f-a0bb-4c43-8f2c-d14ab45bf097",
+      "name": "Sticky · Controles aplicados",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        3712,
+        4800
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 🧪 Testing manual\n\nAntes de exportar:\n\n1. Click derecho en cada nodo → **Execute step**\n2. Probar 4 casos:\n   - ✅ Email normal de venta → debe llegar a Create Draft\n   - ❌ Auto-reply → debe cortarse en el IF #1\n   - ❌ no-reply@ → debe cortarse en el IF #1\n   - ✅ Contacto existente en Sheets → rama Update (NO se duplica fila)\n3. Verificar en **Executions** que cada paso esté ✓ verde\n4. Cuando todo funcione → **Save** + **Activate**",
+        "height": 320,
+        "width": 320,
+        "color": 6
+      },
+      "id": "3bf9baaf-2b87-4701-bb82-71dbd7466c44",
+      "name": "Sticky · Test de regresión",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        6400,
+        4800
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 📋 Setup de la hoja CRM_Clientes\n\n**Antes de activar el workflow:**\n\n1. Crear un Google Sheet llamado `CRM_Clientes`\n2. Pestaña `Contactos` con estas columnas en fila 1:\n\n| email | nombre | empresa | lead_status | first_seen | last_seen | last_intent |\n\n3. Copiar el ID del Sheet (de la URL) y pegarlo en los 3 nodos de Sheets:\n   - Look-up · Update · Append\n4. Reemplazar `REEMPLAZAR_POR_SHEET_ID` por el ID real\n\n⚡ **Alternativa avanzada:** podés usar 1 solo nodo `Append or Update Row` con `matchingColumns: [email]` y eliminar los 3 nodos (Lookup + IF + Update + Append + Merge). Pero educativamente el patrón Look-up → IF → Update/Append es más claro.",
+        "height": 380,
+        "width": 380,
+        "color": 4
+      },
+      "id": "d1d97f90-fa29-433f-bc4f-2d21172c8204",
+      "name": "Sticky · Setup de Sheets",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        4832,
+        4800
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "📧 Gmail Trigger · Casilla Corporativa": {
+      "main": [
+        [
+          {
+            "node": "🛡️ IF · Neutralizar Bucle Auto-Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🛡️ IF · Neutralizar Bucle Auto-Reply": {
+      "main": [
+        [
+          {
+            "node": "🧠 AI Agent · Triaje + Borrador",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🧠 AI Agent · Triaje + Borrador": {
+      "main": [
+        [
+          {
+            "node": "🔎 Sheets · Look-up Contacto",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "🧠 AI Agent · Triaje + Borrador",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Structured Output Parser": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "🧠 AI Agent · Triaje + Borrador",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🔎 Sheets · Look-up Contacto": {
+      "main": [
+        [
+          {
+            "node": "🔀 IF · ¿Contacto existe?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🔀 IF · ¿Contacto existe?": {
+      "main": [
+        [
+          {
+            "node": "✏️ Sheets · Update Contacto",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "➕ Sheets · Append Contacto",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "✏️ Sheets · Update Contacto": {
+      "main": [
+        [
+          {
+            "node": "🔗 Merge Ramas CRM",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "➕ Sheets · Append Contacto": {
+      "main": [
+        [
+          {
+            "node": "🔗 Merge Ramas CRM",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "🔗 Merge Ramas CRM": {
+      "main": [
+        [
+          {
+            "node": "📅 IF · ¿Intent = meeting?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "📅 IF · ¿Intent = meeting?": {
+      "main": [
+        [
+          {
+            "node": "📅 Google Calendar · Crear Evento",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "✍️ Gmail · Create Draft (HITL)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "📅 Google Calendar · Crear Evento": {
+      "main": [
+        [
+          {
+            "node": "✍️ Gmail · Create Draft (HITL)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "✍️ Gmail · Create Draft (HITL)": {
+      "main": [
+        [
+          {
+            "node": "🧹 Set · Limpiar Payload (sin binarios)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🧹 Set · Limpiar Payload (sin binarios)": {
+      "main": [
+        [
+          {
+            "node": "💬 Slack · Notificación a #ventas-leads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "50ee4838-0295-4c7d-91c5-27d902100260",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "4c8419bb122408139e7c8d3ba16ac8128e84141bfd0efe834cb07fa34bdb4763"
+  },
+  "nodeGroups": [],
+  "id": "chyzCu9mXFWqHrYv",
+  "tags": []
+}
